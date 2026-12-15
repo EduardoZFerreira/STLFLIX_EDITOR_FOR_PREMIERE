@@ -34,8 +34,10 @@ def cmd_nova(a):
     shutil.copytree(vsls.MODELO, destino, ignore=shutil.ignore_patterns(".gitkeep"))
     arq = os.path.join(destino, "config.json")
     cfg = json.load(open(arq, encoding="utf-8"))
-    cfg["nome"] = a.nome or os.path.basename(destino)
+    cfg = {"nome": a.nome or os.path.basename(destino), "tipo": a.tipo, **{k: v for k, v in cfg.items() if k not in ("nome", "tipo")}}
     cfg["filmcraft"]["projeto"] = ""
+    if a.tipo == "anuncio":
+        cfg["sequencias"] = {"c1": "Criativo 1"}       # um criativo por sequência; o editor troca pelos nomes reais
     if a.campanha:
         cfg["motions"]["campanha"] = a.campanha
     json.dump(cfg, open(arq, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
@@ -85,6 +87,9 @@ def cmd_vsls(a):
         print(f"✓ anotada: {vsls.anotar(a.anotar)}")
     if a.tirar:
         print(f"✓ tirada da lista (a pasta continua no disco): {vsls.tirar(a.tirar)}")
+    if a.limpar:
+        fora = vsls.limpar()
+        print(f"✓ {len(fora)} endereço(s) que não existem mais saíram da lista" if fora else "✓ a lista já estava limpa")
     lista = vsls.todas()
     if not lista:
         print("nenhuma VSL neste computador ainda: crie com `nova`")
@@ -134,9 +139,25 @@ def cmd_transcrever(proj, a):
     r = transcrever(wav, proj.arquivo_transcricao(a.sequencia), cfg["modelo"], cfg["idioma"], cfg["nomes"])
     print(f"  {r['palavras']} palavras em {r['segundos']}s ({r['device']})")
     tr = json.load(open(proj.arquivo_transcricao(a.sequencia), encoding="utf-8"))
-    for t, w in suspeitas(tr)[:15]:
-        print(f"  ⚠ palavra esticada em {mmss(t)}: '{w}' (possível tropeço repetido)")
     _blocos(proj, a.sequencia, tr, mapa)
+    from . import revisao
+    print("revisão da montagem (repetições e frases da copy):")
+    print(revisao.tabela_revisao(revisao.revisar(proj, a.sequencia)))
+
+
+def cmd_rascunho_plano(proj, a):
+    from . import rascunho
+    caminho, cenas, fora = rascunho.gerar(proj, a.sequencia, a.roteiro)
+    for c in cenas:
+        print(f"  {mmss(c['t0'])}  \"{c['gatilho']}\"  →  {c['pecas'][:70]}")
+    for f in fora:
+        print(f"  · marcação de uma frase que não está nesta sequência (ou foi falada diferente): \"{f[:70]}\"")
+    print(f"✓ {len(cenas)} cenas em {caminho} — confira com `node 3-motions/motions.mjs validar --projeto <VSL> --arquivo` e refine as peças")
+
+
+def cmd_revisar(proj, a):
+    from . import revisao
+    print(revisao.tabela_revisao(revisao.revisar(proj, a.sequencia)))
 
 
 def cmd_transcrever_brutos(proj, a):
@@ -157,6 +178,17 @@ def cmd_transcrever_brutos(proj, a):
     print(f"{len(takes)} takes ({onde}): {', '.join(sorted(takes))}")
     for take, r in decupagem.transcrever_brutos(proj, takes, so, a.refazer):
         print(f"  {take}: " + ("já transcrito" if r is None else f"{r['palavras']} palavras em {r['segundos']}s ({r['device']})"))
+    if not a.rapido:                                       # o método que acha repetição escondida (revisao.py)
+        from . import revisao
+        pasta = decupagem.pasta_brutos(proj)
+        print("passada detalhada (literal + janelas curtas + fala baixa)…")
+        for take in sorted(takes):
+            if so and take not in so:
+                continue
+            wav = os.path.join(pasta, take + ".wav")
+            if os.path.exists(wav):
+                r = revisao.detalhar_take(proj, wav, os.path.join(pasta, take + ".literal.json"), a.refazer)
+                print(f"  {take}: {len(r['repeticoes'])} repetições · {len(r['esticadas'])} esticadas · {len(r['baixas'])} falas baixas")
     caminho, feitos = decupagem.escrever_brutos_md(proj)
     print(f"documento: {caminho} ({len(feitos)} takes)")
 
@@ -169,6 +201,10 @@ def cmd_decupar(proj, a):
         print(decupagem.tabela(clipes, trechos))
         for e in erros:
             print(f"  ✗ {e}")
+        if a.conferir:
+            from . import revisao
+            print("\nconferindo as emendas (os dois lados de cada corte ouvidos de perto)…")
+            print(revisao.tabela_cortes(revisao.conferir_cortes(proj, trechos)))
         print("(nada foi alterado; rode de novo com --aplicar para montar a sequência)")
         sys.exit(1 if erros else 0)
     r = decupagem.aplicar(FC(), proj, a.sequencia, arquivo)
@@ -241,7 +277,51 @@ def cmd_motions(proj, a):
         print("(nada foi alterado; rode de novo com --aplicar para colocar na timeline)")
 
 
+def cmd_recorte(proj, a):
+    """Texto atrás da cabeça: recorte do apresentador por cima dos motions, só nas cenas de número grande."""
+    from . import recorte
+    from .tempo import tc
+    fc = FC()
+    nome = proj.sequencia(a.sequencia)
+    seq = fc.seq(nome)
+    fr = seq["settings"]["frame_rate"]
+    q = fr["num"] / fr["den"]
+    cenas = recorte.cenas_na_timeline(seq, proj["motions"]["trilha"])
+    grandes = recorte.numeros_grandes(_plano_pedido(proj, a) or proj.plano(a.sequencia))
+    pedidas = [c.strip().upper() for c in a.cenas.split(",")] if a.cenas else []      # só o que o editor pedir
+    faltam = [c for c in pedidas if c not in cenas]
+    if faltam:
+        raise ValueError(f"cena sem motion na trilha {proj['motions']['trilha']} de '{nome}': {', '.join(faltam)} (encaixe os motions antes)")
+    trechos = {}
+    for c, clipes in cenas.items():
+        a0, b0 = recorte.extensao(clipes)
+        trechos[c] = recorte.quadros_da_batida(clipes, grandes[c], q) if c in grandes else (a0, b0)
+        marca = "●" if c in pedidas else ("○" if c in grandes else " ")
+        if c in grandes:
+            r0, r1 = trechos[c]
+            tipo = f"número grande · recorte {tc(r0 / q)} → {tc(r1 / q)} ({(r1 - r0) / q:.1f} s)"
+        else:
+            tipo = "sem número grande (a cabeça esconderia o texto)"
+        print(f"  {marca} {c:6s} {tc(a0 / q)} → {tc(b0 / q)}  {tipo}")
+    pequenas = [c for c in pedidas if c not in grandes]
+    if pequenas and not a.forcar:
+        raise ValueError(f"{', '.join(pequenas)} não tem número grande: o texto atrás da cabeça só funciona em número/contador "
+                         "(em título, legenda e chips a cabeça esconde o meio da frase). Use --forcar se quiser assim mesmo")
+    if not pedidas or not a.aplicar:
+        print("(nada foi alterado: o recorte só é feito nas cenas que o editor pedir, com --cenas L3D --aplicar; "
+              "as de número grande são as candidatas)")
+        return
+    versao = proj["motions"].get("hyperframes", "0.8.176")
+    for c in pedidas:
+        arq, clipe, erro = recorte.recortar(FC(), proj, a.sequencia, c, *trechos[c], versao)
+        aviso = "✓ alinhado" if erro < 0.5 else f"⚠ {erro:.1f}% dos pixels não batem com a câmera: confira na timeline"
+        print(f"  {c}: {aviso} · {os.path.relpath(arq, proj.pasta)} na {recorte.TRILHA}")
+    print(f"✓ {len(pedidas)} recortes em '{nome}'. Revise e salve com Ctrl+S. Se mudar a montagem ou reencaixar os motions, refaça o recorte.")
+
+
 def cmd_enquadrar(proj, a):
+    if a.auto:
+        return _enquadrar_auto(proj, a)
     t = proj["takes"]
     alvo = _seqs(proj, a.sequencias)
     fc = FC()
@@ -252,6 +332,52 @@ def cmd_enquadrar(proj, a):
         return
     for nome, n in enquadrar.aplicar(fc, alvo, t["prefixo"], t["escala"], t["ancora"]).items():
         print(f"  ✓ {nome}: {n} takes ajustados")
+
+
+def _enquadrar_auto(proj, a):
+    """Acha o rosto em cada take, calcula o enquadramento e gera a prévia; --aplicar põe nos clipes da V1."""
+    from . import decupagem, rosto
+    try:
+        takes = json.load(open(os.path.join(decupagem.pasta_brutos(proj), "takes.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        takes = {}
+    if a.so:
+        takes = {k: v for k, v in takes.items() if k in a.so.split(",")}
+    if not takes:
+        print("✗ nenhum take conhecido: rode transcrever-brutos antes (é ele que anota onde está cada take)", file=sys.stderr)
+        sys.exit(2)
+    faixa = dict({"top": 130, "height": 430}, **((proj.cfg.get("motions") or {}).get("faixa") or {}))
+    alvo_cfg = proj["takes"].get("enquadramento_auto")
+    pasta = os.path.join(proj.pasta_de("transcricoes"), "enquadramento")
+    por_take, primeira = {}, None
+    for take, info in sorted(takes.items()):
+        if not os.path.exists(info["path"]):
+            print(f"  ✗ {take}: não achei {info['path']}")
+            continue
+        try:
+            med = rosto.medir(info["path"])
+        except ValueError as e:
+            print(f"  ✗ {e}")
+            continue
+        enq = rosto.calcular(med, alvo=alvo_cfg)
+        por_take[take] = enq
+        img = rosto.previa(info["path"], enq, os.path.join(pasta, f"{take}.png"), faixa=faixa)
+        primeira = primeira or (info["path"], enq)
+        aviso = "  ⚠ o rosto muda de lugar ao longo do take: confira a prévia" if med["mexeu"] else ""
+        print(f"  {take}: escala {enq['escala']:.1f} · posição X {enq['posicao'][0]:.0f} Y {enq['posicao'][1]:.0f} · âncora "
+              f"{enq['ancora'][0]:.0f},{enq['ancora'][1]:.0f} (rosto em {med['quadros']} quadros){aviso}")
+        print(f"      prévia: {img}")
+    if primeira:                                       # o quadro de referência das prévias dos motions vira o real
+        ref = (proj.cfg.get("motions") or {}).get("referencia") or "04-plano-de-cenas/referencia.png"
+        rosto.previa(primeira[0], primeira[1], proj.caminho(ref))
+        json.dump(por_take, open(os.path.join(pasta, "enquadramento.json"), "w", encoding="utf-8"), indent=1)
+    if not a.aplicar:
+        print("(nada foi alterado no FilmCraft: confira as prévias — a linha azul é a faixa dos motions — e rode com --aplicar)")
+        return
+    alvo = _seqs(proj, a.sequencias)
+    for nome, n in rosto.aplicar(FC(), alvo, por_take).items():
+        print(f"  ✓ {nome}: {n} clipes enquadrados")
+    print("Revise na timeline e salve com Ctrl+S.")
 
 
 def cmd_checar(proj, a):
@@ -288,9 +414,14 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("painel", help="página com as ferramentas instaladas e o que falta em cada VSL (não precisa de --projeto)")
     p.add_argument("--sem-abrir", action="store_true", help="só gera painel/index.html")
+    p = sub.add_parser("app", help="abre o app STLFLIX EDITOR (o painel numa janela própria; liga o servidor local se precisar)")
+    p.add_argument("--se-fechado", action="store_true", help="não abre outra janela se já houver uma aberta (só atualiza)")
+    sub.add_parser("servidor", help="roda o servidor local do app (o `app` liga sozinho, em segundo plano)")
+    sub.add_parser("atalhos", help="cria o atalho STLFLIX EDITOR na área de trabalho e no menu Iniciar")
     p = sub.add_parser("vsls", help="lista as VSLs deste computador (não precisa de --projeto)")
     p.add_argument("--anotar", metavar="PASTA", help="põe na lista uma pasta de VSL que já existe (copiada de outro editor, por exemplo)")
     p.add_argument("--tirar", metavar="VSL", help="tira da lista (não apaga a pasta)")
+    p.add_argument("--limpar", action="store_true", help="tira da lista as pastas que não existem mais (não apaga nada)")
     p = sub.add_parser("campanha", help="campanhas visuais dos motions: listar, nova, importar, conferir (não precisa de --projeto)")
     p.add_argument("acao", choices=["listar", "nova", "importar", "conferir"])
     p.add_argument("id", nargs="?", help="código da campanha, ex.: natal26 (pasta em 2-design-system/campanhas)")
@@ -303,16 +434,24 @@ def main(argv=None):
     p = sub.add_parser("nova", help="cria a pasta da VSL (no caminho de --projeto) a partir de projetos/_MODELO-VSL")
     p.add_argument("--nome", help="nome da VSL (padrão: o nome da pasta)")
     p.add_argument("--campanha", help="pasta em 2-design-system/campanhas (padrão: a do modelo)")
+    p.add_argument("--tipo", choices=["vsl", "anuncio"], default="vsl", help="vsl (padrão) ou anuncio: o painel separa os dois")
     sub.add_parser("abrir", help="abre o FilmCraft com o controle ligado e o projeto do config")
     sub.add_parser("status", help="o que já está preenchido / gerado no projeto")
     p = sub.add_parser("transcrever-brutos", help="transcreve cada take da câmera (para a decupagem) e escreve 06-transcricoes/brutos.md")
     p.add_argument("--pasta", help="pasta com os brutos (padrão: os importados no FilmCraft aberto, ou 02-brutos)")
     p.add_argument("--so", help="só estes takes, ex.: C2347,C2348")
     p.add_argument("--refazer", action="store_true", help="transcreve de novo os que já foram transcritos")
+    p.add_argument("--rapido", action="store_true", help="pula a passada detalhada (literal, janelas curtas e fala baixa)")
     p = sub.add_parser("decupar", help="mostra os cortes da decupagem aprovada (decupagem-<seq>.md); --aplicar monta a sequência")
     p.add_argument("sequencia")
     p.add_argument("--plano", help="outro arquivo de decupagem (padrão: 06-transcricoes/decupagem-<seq>.md)")
     p.add_argument("--aplicar", action="store_true")
+    p.add_argument("--conferir", action="store_true", help="ouve de perto os dois lados de cada emenda e procura repetição e fala baixa nos trechos")
+    p = sub.add_parser("revisar", help="procura repetições e frases da copy que faltam na sequência montada (depois de transcrever)")
+    p.add_argument("sequencia")
+    p = sub.add_parser("rascunho-plano", help="rascunho do plano de cenas a partir das marcações [MOTION] e [TELA] da copy (depois de transcrever a sequência)")
+    p.add_argument("sequencia")
+    p.add_argument("--roteiro", help="outro arquivo de copy (padrão: o roteiro do config)")
     p = sub.add_parser("transcrever", help="exporta o áudio da sequência, transcreve com Whisper e divide por blocos")
     p.add_argument("sequencia")
     p = sub.add_parser("blocos", help="refaz só o documento por blocos a partir da transcrição existente")
@@ -325,9 +464,17 @@ def main(argv=None):
     p.add_argument("sequencia")
     p.add_argument("--plano", help="outro plano de cenas (padrão: o do config)")
     p.add_argument("--aplicar", action="store_true")
-    p = sub.add_parser("enquadrar", help="escala e âncora padrão nos takes da câmera (--aplicar para mudar)")
+    p = sub.add_parser("recorte", help="texto atrás da cabeça, só nas cenas pedidas: recorta o apresentador (IA, na GPU) na batida do número e põe por cima do motion, na V3 (sem --cenas só lista as candidatas)")
+    p.add_argument("sequencia")
+    p.add_argument("--cenas", help="ids das cenas que o editor pediu, ex.: L3D,L1A (obrigatório para --aplicar)")
+    p.add_argument("--plano", help="outro plano de cenas (padrão: o do config)")
+    p.add_argument("--forcar", action="store_true", help="aceita cena sem número grande")
+    p.add_argument("--aplicar", action="store_true")
+    p = sub.add_parser("enquadrar", help="enquadra os takes da câmera: --auto acha o rosto e calcula escala/posição (com prévia); --aplicar muda")
     p.add_argument("sequencias", nargs="*")
     p.add_argument("--aplicar", action="store_true")
+    p.add_argument("--auto", action="store_true", help="acha o rosto em cada take e calcula o enquadramento (cabeça logo abaixo da faixa dos motions)")
+    p.add_argument("--so", help="só estes takes, ex.: C3147,C3149")
     p = sub.add_parser("checar", help="checagens antes de exportar (mídia preta, trilhas, pan, áudio faltando)")
     p.add_argument("sequencias", nargs="*")
     p.add_argument("--rapido", action="store_true", help="pula o teste de render (quadros pretos)")
@@ -340,11 +487,21 @@ def main(argv=None):
     if a.cmd == "painel":
         from . import painel
         saida, dados = painel.gerar(abrir=not a.sem_abrir)
-        print(f"✓ painel: {saida} ({len(dados['projetos'])} VSLs)")
+        n = {t: sum(p["tipo"] == t for p in dados["projetos"]) for t in ("vsl", "anuncio")}
+        print(f"✓ painel: {saida} ({n['vsl']} VSLs, {n['anuncio']} anúncios)")
         return
     if a.cmd == "escolher-pasta":
         print(vsls.escolher_pasta() or "✗ nenhuma pasta escolhida")
         return
+    if a.cmd in ("app", "servidor", "atalhos"):
+        from . import servidor
+        if a.cmd == "servidor":
+            return servidor.servir()
+        if a.cmd == "atalhos":
+            for lnk in servidor.criar_atalhos():
+                print(f"✓ atalho: {lnk}")
+            return
+        return None if servidor.abrir(se_fechado=a.se_fechado) else sys.exit(1)
     try:
         if a.cmd == "vsls":
             return cmd_vsls(a)
