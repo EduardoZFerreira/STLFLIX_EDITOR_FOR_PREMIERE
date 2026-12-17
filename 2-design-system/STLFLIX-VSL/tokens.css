@@ -1,0 +1,110 @@
+/* STLFLIX VSL 9:16 — tokens de design
+   Origem: LP https://conteudo.stlflix.com.br/assine/ (lida em 17-12-2026) e prints da plataforma.
+   [LP] = valor lido do código da LP · [logo] = lido do SVG do logo · [print] = estimado dos prints da plataforma. */
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("fonts/plus-jakarta-sans-latin-var.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: block;
+}
+@font-face {
+  font-family: "Inter Tight";
+  src: url("fonts/inter-tight-latin-var.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: block;
+}
+
+:root {
+  /* Fundos (escuros, como a plataforma) */
+  --bg: #0c0c0d;            /* [LP] primary */
+  --bg-content: #0e0e0f;    /* [LP] Content_Dark */
+  --surface: #17171c;       /* [LP] cards, painéis */
+  --surface-navy: #20295c;  /* [LP] bloco azul-marinho de destaque */
+  --line: rgba(236, 245, 254, 0.10); /* [LP] divisor #ECF5FE1A */
+
+  /* Texto */
+  --text: #ecf5fe;          /* [LP] texto sobre escuro */
+  --text-bright: #f6fafe;   /* [logo] wordmark */
+  --text-dim: #8b8b8d;      /* [LP] */
+  --text-muted: #5d5d60;    /* [LP] secondary */
+
+  /* Marca */
+  --accent: #5166e6;        /* [LP] azul STLFLIX/STLAI: botões, números, destaques */
+  --accent-light: #7e8ff2;  /* [LP] */
+  --accent-dark: #3947a1;   /* [LP]=[logo] início do gradiente do logo */
+  --logo-b: #68adf7;        /* [logo] fim do gradiente do logo */
+  --grad-logo: linear-gradient(135deg, #68adf7 0%, #3947a1 100%);
+
+  /* CTA e destaques */
+  --cta: #b9ff46;           /* [LP] lima: só botão de ação e 1 número/palavra por cena */
+  --cta-soft: #e6fc7c;      /* [LP] */
+  --cyan: #00fcff;          /* [LP] */
+  --violet: #9b51e6;        /* [LP] STLAI (com o azul) */
+  --violet-2: #7f5dff;      /* [LP] */
+  --pink: #e65195;          /* [LP] */
+
+  /* Cor de cada produto (menu da plataforma) */
+  --p-stlflix: #5166e6;
+  --p-stlai: #9b51e6;       /* print: etiqueta violeta; a LP usa #5166E6 como --STLAI, confira com o time */
+  --p-stlseller: #00c379;   /* [LP] verde; print: etiqueta verde */
+  --p-stlacademy: #ff7245;  /* [LP] --STLACADEMY */
+
+  /* Estados */
+  --ok: #00c379;            /* [LP] */
+  --no: #ff5c5c;            /* escolha nossa (a marca não tem vermelho) */
+
+  /* Gradientes */
+  --grad-title: linear-gradient(90deg, #00fcff 0%, #5166e6 50%, #9b51e6 100%); /* [print] ciano→azul→violeta; 1 palavra por cena */
+  --grad-card: linear-gradient(160deg, #20295c 0%, #17171c 70%);
+
+  /* Tipografia (a LP usa Plus Jakarta Sans nos títulos e Inter Tight no resto) */
+  --font-title: "Plus Jakarta Sans", sans-serif;
+  --font-body: "Inter Tight", sans-serif;
+  /* Escala para 1080x1920 */
+  --fs-hero: 120px;     /* número/frase de impacto, peso 800 */
+  --fs-title: 84px;     /* título de cena, peso 800 */
+  --fs-sub: 52px;       /* subtítulo, peso 600 */
+  --fs-body: 44px;      /* texto de apoio, peso 500 */
+  --fs-caption: 34px;   /* mínimo legível no celular */
+
+  /* Forma [LP]: raios mais usados 12 / 24 / 32 / 999 */
+  --radius-s: 12px;
+  --radius: 24px;
+  --radius-l: 32px;
+  --radius-pill: 999px;
+  --shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  --glow-accent: 0 0 60px rgba(81, 102, 230, 0.35);
+}
+
+/* Zona segura 9:16: evita o rosto/legenda e as bordas do app */
+.hf-safe { position: absolute; left: 72px; right: 72px; top: 160px; bottom: 260px; }
+
+.hf-fill { position: absolute; inset: 0; background: var(--bg); }
+
+.hf-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.hf-pill {
+  display: inline-flex; align-items: center; gap: 16px;
+  padding: 20px 40px; border-radius: var(--radius-pill);
+  background: var(--surface); border: 1px solid var(--line);
+  font: 600 var(--fs-body) var(--font-body); color: var(--text);
+}
+
+.hf-btn-cta {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 28px 64px; border-radius: var(--radius-pill);
+  background: var(--cta); color: #0c0c0d;
+  font: 800 var(--fs-sub) var(--font-title);
+}
+
+.hf-grad {
+  display: inline-block;
+  background: var(--grad-title);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}

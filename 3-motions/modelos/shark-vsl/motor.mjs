@@ -146,7 +146,7 @@ function elHTML(e, at) {
 const CSS = `
 __ROOT__ { position: absolute; inset: 0; overflow: hidden; font-family: var(--font-title);
   --grad-title: ${degrade(DG)};
-  --accent: ${CAMP.cores.barra}; }   /* Black: só verde → azul (sem violeta/rosa); barrinha no azul da campanha */
+  --accent: ${CAMP.cores.barra};${CAMP.cores.cta ? ` --cta: ${CAMP.cores.cta}; --btn-bg: ${CAMP.cores.cta};` : ""} }   /* "cta" no campanha.json: botão e seta em cor sólida (ex.: lima da LP); sem ele, botão no degradê. Black: só verde → azul (sem violeta/rosa); barrinha no azul da campanha */
 .band { position: absolute; left: ${BAND.side}px; right: ${BAND.side}px; top: ${BAND.top}px; height: ${BAND.height}px; }
 .phase { font-family: var(--font-title); position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center;
   text-shadow: 0 2px 18px rgba(0,0,0,.55), 0 1px 3px rgba(0,0,0,.5); }
@@ -220,7 +220,7 @@ __ROOT__ { position: absolute; inset: 0; overflow: hidden; font-family: var(--fo
 .dots { display: flex; gap: 22px; margin-top: 8px; }
 .dot { display: block; width: 26px; height: 26px; border-radius: 50%; border: 3px solid rgba(246,250,254,.8); }
 .cta { display: flex; flex-direction: column; align-items: center; gap: 18px; }
-.btn { display: inline-block; padding: 30px 64px; border-radius: 999px; background: var(--grad-title); color: #0d0e14; font: 700 54px/1 var(--font-title); letter-spacing: -.01em; text-shadow: none;
+.btn { display: inline-block; padding: 30px 64px; border-radius: 999px; background: var(--btn-bg, var(--grad-title)); color: #0d0e14; font: 700 54px/1 var(--font-title); letter-spacing: -.01em; text-shadow: none;
   box-shadow: 0 6px 18px rgba(0,0,0,.4); }   /* sem glow colorido: o brilho grande dava banding no degradê */
 .down { font: 700 64px/1 var(--font-body); color: var(--cta); }
 /* ── efeitos da Black (cenas fx) ── */

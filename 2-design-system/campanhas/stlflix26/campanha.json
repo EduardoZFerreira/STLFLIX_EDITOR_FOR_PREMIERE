@@ -1,0 +1,24 @@
+{
+    "cores":  {
+                  "resultado":  [
+                                    "#4457D6",
+                                    "#5166E6",
+                                    "#7E8FF2",
+                                    "#68ADF7"
+                                ],
+                  "barra":  "#5166E6",
+                  "cta":  "#B9FF46",
+                  "brilho":  "#5166E6",
+                  "degrade":  [
+                                  "#4457D6",
+                                  "#5166E6",
+                                  "#7E8FF2",
+                                  "#68ADF7"
+                              ]
+              },
+    "nome":  "STLFLIX 2026",
+    "logo":  {
+                 "texto":  "STLFLIX 2026",
+                 "arquivo":  "logo-kv.png"
+             }
+}
